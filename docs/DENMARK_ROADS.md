@@ -18,6 +18,8 @@ style. This adds three things, modelled on Germany's surveyed roads (`server/ger
 
 ## Building the data
 
+`--jobs N` fetches and measures N blocks at once and skips 10 km squares without roads (the sea); `--no-raw` keeps no GML on disk. Copenhagen's centre (about 38,000 lines) took 3 minutes with 8 jobs, Aarhus (about 42,000 lines) 2 minutes with 10.
+
 The game does not download GeoDanmark. `tools/build_dk_roads.py` reads Vejmidte and Vejkant from Datafordeler's WFS
 once per area (free API key from datafordeler.dk; a new key works after about 15 minutes), measures each centre
 line's width and writes z10 shards in `germanroads`' format:

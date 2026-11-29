@@ -25,6 +25,7 @@ import argparse
 import json
 import math
 import os
+import re
 import sys
 import time
 import urllib.parse
@@ -40,6 +41,7 @@ import build_de_roads  # noqa: E402  (tile, simplify: the shards' own)
 WFS = "https://wfs.datafordeler.dk/GeoDanmarkVektor/GeoDanmark60_NOHIST_GML3/1.0.0/WFS"
 NS_G = "{http://data.gov.dk/schemas/geodanmark60/2/gml3}"
 NS_GML = "{http://www.opengis.net/gml/3.2}"
+COARSE_M = 10000.0          # m: the squares asked first whether they hold any road
 BLOCK_M = 2000.0            # m: a request's square
 MARGIN_M = 40.0             # m of edges fetched round a block's centre lines (the rays' reach and a little)
 PAGE = 20000                # features a request at most (a fuller box is asked in quarters)
@@ -64,29 +66,31 @@ def fetch(layer, box, key, raw_dir):
     features or more is asked as its four quarters (the service's sortBy drops the bbox, so no paging: 2026-11-29);
     a feature over a cut comes twice (the callers keep one)."""
     name = f"{layer}_{box[0]:.0f}_{box[1]:.0f}_{box[2]:.0f}_{box[3]:.0f}.gml"
-    path = os.path.join(raw_dir, name)
-    if not os.path.exists(path):
+    path = os.path.join(raw_dir, name) if raw_dir else None
+    body = None
+    if path is None or not os.path.exists(path):
         q = {"service": "WFS", "version": "2.0.0", "request": "GetFeature", "typeNames": f"gdk60:{layer}",
              "bbox": ",".join(f"{v:.0f}" for v in box) + ",urn:ogc:def:crs:EPSG::25832",
              "count": str(PAGE), "apikey": key}
-        body = None
-        for attempt in range(4):
+        for attempt in range(6):
             try:
                 with urllib.request.urlopen(WFS + "?" + urllib.parse.urlencode(q), timeout=180) as r:
                     body = r.read()
                 break
             except Exception as e:      # (the key is in the URL: never print the exception's URL)
-                print(f"  {layer} block retry {attempt + 1}: {type(e).__name__}", flush=True)
-                time.sleep(3 * (attempt + 1))
+                print(f"  {layer} block retry {attempt + 1}: {type(e).__name__} {getattr(e, 'code', '')}", flush=True)
+                time.sleep(5 * (attempt + 1))
         if body is None:
             raise SystemExit(f"{layer}: Datafordeler did not answer (key not active yet? it takes ~15 minutes)")
         if b"FeatureCollection" not in body[:2000]:
             raise SystemExit(f"{layer}: not a feature collection: {body[:200]!r}")
-        with open(path + ".part", "wb") as fh:
-            fh.write(body)
-        os.replace(path + ".part", path)
-    with open(path, "rb") as fh:
-        body = fh.read()
+        if path is not None:
+            with open(path + ".part", "wb") as fh:
+                fh.write(body)
+            os.replace(path + ".part", path)
+    if body is None:
+        with open(path, "rb") as fh:
+            body = fh.read()
     if body.count(b"<wfs:member>") < PAGE:
         return [body]
     if box[2] - box[0] < 50.0:
@@ -168,40 +172,101 @@ def blocks(south, west, north, east):
     return [(x, y, x + BLOCK_M, y + BLOCK_M) for x in np.arange(x0, x1, BLOCK_M) for y in np.arange(y0, y1, BLOCK_M)]
 
 
-def build(out, bbox, key):
+def hits(box, key):
+    """How many Vejmidte features lie in box (the WFS's resultType=hits: no features sent), None when it cannot say."""
+    q = {"service": "WFS", "version": "2.0.0", "request": "GetFeature", "typeNames": "gdk60:Vejmidte",
+         "bbox": ",".join(f"{v:.0f}" for v in box) + ",urn:ogc:def:crs:EPSG::25832", "resultType": "hits", "apikey": key}
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(WFS + "?" + urllib.parse.urlencode(q), timeout=120) as r:
+                head = r.read(4000).decode("utf-8", "replace")
+            m = re.search(r'numberMatched="(\d+)"', head)
+            return int(m.group(1)) if m else None
+        except Exception:
+            time.sleep(3 * (attempt + 1))
+    return None
+
+
+def do_block(box, key, raw=None):
+    """[(fid, lonlat line, attrs row)] and the count measured of the centre lines whose first point lies in box (one
+    process's work: its Vejmidte, the edges round it, the rays)."""
     from pyproj import Transformer
     from shapely.geometry import LineString
     from shapely.strtree import STRtree
     back = Transformer.from_crs(25832, 4326, always_xy=True)
-    raw = os.path.join(out, "_raw")
-    os.makedirs(raw, exist_ok=True)
-    lines = {}              # GeoDanmark id + part -> (lonlat [(lon, lat)], attrs row)
-    stats = {"lines": 0, "width": 0}
-    todo = blocks(*bbox)
-    for n, box in enumerate(todo):
-        mid = list(features(fetch("Vejmidte", box, key, raw), "Vejmidte"))
-        wide = (box[0] - MARGIN_M, box[1] - MARGIN_M, box[2] + MARGIN_M, box[3] + MARGIN_M)
-        edges = [LineString(g[:, :2]) for a, gs in features(fetch("Vejkant", wide, key, raw), "Vejkant")
-                 if a.get("type") in EDGE_TYPES for g in gs]
-        tree = STRtree(edges) if edges else None
-        for a, geoms in mid:
-            if a.get("vejmidtetype") != "Vej" or a.get("trafikart") not in TRAFFIC or a.get("status") != "Anlagt":
+    mid = list(features(fetch("Vejmidte", box, key, raw), "Vejmidte"))
+    if not mid:
+        return [], 0
+    wide = (box[0] - MARGIN_M, box[1] - MARGIN_M, box[2] + MARGIN_M, box[3] + MARGIN_M)
+    edges = [LineString(g[:, :2]) for a, gs in features(fetch("Vejkant", wide, key, raw), "Vejkant")
+             if a.get("type") in EDGE_TYPES for g in gs]
+    tree = STRtree(edges) if edges else None
+    out, seen, measured = [], set(), 0
+    for a, geoms in mid:
+        if a.get("vejmidtetype") != "Vej" or a.get("trafikart") not in TRAFFIC or a.get("status") != "Anlagt":
+            continue
+        for part, g in enumerate(geoms):
+            fid = (a.get("id.lokalId"), part)
+            # (a line through several blocks: measured in the one its first point lies in, its edges all there
+            # but for the far end of a long one, which the median forgives)
+            if fid in seen or not (box[0] <= g[0, 0] < box[2] and box[1] <= g[0, 1] < box[3]):
                 continue
-            for part, g in enumerate(geoms):
-                fid = (a.get("id.lokalId"), part)
-                # (a line through several blocks: measured in the one its first point lies in, its edges all there
-                # but for the far end of a long one, which the median forgives)
-                if fid in lines or not (box[0] <= g[0, 0] < box[2] and box[1] <= g[0, 1] < box[3]):
-                    continue
-                w = measure(g[:, :2], tree, edges) if tree is not None else None
-                lon, lat = back.transform(g[:, 0], g[:, 1])
-                ln = build_de_roads.simplify(list(zip(lon.tolist(), lat.tolist())))
-                flags = (4 if a.get("niveau") == "Bro" else 0) | (WALK_STREET if a.get("trafikart") == "Gågade" else 0)
-                surf = UNPAVED if a.get("overflade") == "Ubefæstet" else 0
-                lines[fid] = (ln, (int(round(w * 10)) if w else 0, 0, surf, CLS.get(a.get("vejkategori"), 0), flags, 0))
+            seen.add(fid)
+            w = measure(g[:, :2], tree, edges) if tree is not None else None
+            lon, lat = back.transform(g[:, 0], g[:, 1])
+            ln = build_de_roads.simplify(list(zip(lon.tolist(), lat.tolist())))
+            flags = (4 if a.get("niveau") == "Bro" else 0) | (WALK_STREET if a.get("trafikart") == "Gågade" else 0)
+            surf = UNPAVED if a.get("overflade") == "Ubefæstet" else 0
+            out.append((fid, ln, (int(round(w * 10)) if w else 0, 0, surf, CLS.get(a.get("vejkategori"), 0), flags, 0)))
+            measured += bool(w)
+    return out, measured
+
+
+def _job(args):
+    return do_block(*args)
+
+
+def build(out, bbox, key, jobs=1, keep_raw=True):
+    """Fetch and measure every block of bbox (jobs processes at once; keep_raw False: nothing cached on disk) and write
+    the shards. Blocks of COARSE_M with no centre line at all (the sea) are skipped by a hits query."""
+    raw = os.path.join(out, "_raw") if keep_raw else None
+    if raw:
+        os.makedirs(raw, exist_ok=True)
+    os.makedirs(out, exist_ok=True)
+    todo = blocks(*bbox)
+    if jobs > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        coarse = {}
+        for box in todo:
+            c = (math.floor(box[0] / COARSE_M), math.floor(box[1] / COARSE_M))
+            coarse.setdefault(c, (c[0] * COARSE_M, c[1] * COARSE_M, (c[0] + 1) * COARSE_M, (c[1] + 1) * COARSE_M))
+        with ThreadPoolExecutor(jobs) as ex:
+            got = dict(zip(coarse, ex.map(lambda b_: hits(b_, key), coarse.values())))
+        keep = {c for c, h in got.items() if h is None or h > 0}
+        todo = [box for box in todo if (math.floor(box[0] / COARSE_M), math.floor(box[1] / COARSE_M)) in keep]
+        print(f"{len(todo)} blocks of {BLOCK_M:.0f} m with roads ({len(keep)} of {len(coarse)} areas)", flush=True)
+    lines = {}
+    stats = {"lines": 0, "width": 0}
+    t0 = time.time()
+
+    def take(n, res):
+        got, measured = res
+        for fid, ln, attrs in got:
+            if fid not in lines:
+                lines[fid] = (ln, attrs)
                 stats["lines"] += 1
-                stats["width"] += bool(w)
-        print(f"block {n + 1}/{len(todo)}: {stats}", flush=True)
+        stats["width"] += measured
+        if (n + 1) % 25 == 0 or n + 1 == len(todo):
+            print(f"block {n + 1}/{len(todo)}: {stats} {time.time() - t0:.0f} s", flush=True)
+
+    if jobs > 1:
+        from concurrent.futures import ProcessPoolExecutor
+        with ProcessPoolExecutor(jobs) as ex:
+            for n, res in enumerate(ex.map(_job, [(box, key, raw) for box in todo], chunksize=1)):
+                take(n, res)
+    else:
+        for n, box in enumerate(todo):
+            take(n, do_block(box, key, raw))
     write(out, lines, bbox, stats)
 
 
@@ -259,6 +324,8 @@ def main():
     ap.add_argument("out")
     ap.add_argument("--bbox", required=True, help="SOUTH,WEST,NORTH,EAST in degrees")
     ap.add_argument("--key-file", help="a file holding the Datafordeler API key (else DATAFORDELER_APIKEY)")
+    ap.add_argument("--jobs", type=int, default=1, help="blocks fetched and measured at once (processes)")
+    ap.add_argument("--no-raw", action="store_true", help="keep no copy of the GML answers on disk")
     args = ap.parse_args()
     bbox = tuple(float(v) for v in args.bbox.split(","))
     if len(bbox) != 4 or not (bbox[0] < bbox[2] and bbox[1] < bbox[3]):
@@ -269,7 +336,7 @@ def main():
             key = fh.read().strip()
     if not key:
         raise SystemExit("no API key: --key-file or DATAFORDELER_APIKEY")
-    build(args.out, bbox, key)
+    build(args.out, bbox, key, args.jobs, not args.no_raw)
 
 
 if __name__ == "__main__":
