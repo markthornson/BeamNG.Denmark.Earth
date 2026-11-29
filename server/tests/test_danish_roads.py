@@ -143,6 +143,18 @@ class DanishRoadsTest(unittest.TestCase):
             self.reset()
             self.assertEqual(self.specs(feats()), [None, None])     # (and none anywhere without shards)
 
+    def test_a_roundabout_ring_takes_a_survey_width_in_range_only(self):
+        import math
+        circle = [(30.0 * math.cos(a / 8.0 * 2 * math.pi), 30.0 * math.sin(a / 8.0 * 2 * math.pi)) for a in range(9)]
+        for width, want in ((8.0, 8.0), (16.0, None)):
+            self.shard([(circle, width, 0)])
+            f = de.features([circle], ["residential"], osm={"osm_junction": ["roundabout"]})
+            sp = self.specs(f)[0]
+            if want is None:
+                self.assertNotEqual(sp.width, width)        # (a ray through a gap: the ring's own estimate)
+            else:
+                self.assertAlmostEqual(sp.width, want, places=5)
+
     def test_the_signature_follows_the_build_and_off_is_off(self):
         self.assertEqual(danishroads.signature(), f"{danishroads.VERSION}:unstamped")
         self.shard([(EAST, 9.0, 0)], built="A")

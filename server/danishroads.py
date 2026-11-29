@@ -17,7 +17,7 @@ it runs along (germanroads' MATCH_M, MATCH_DEG, MATCH_SHARE) and takes its width
 mapped width rule or OpenStreetMap's width wins). Unlike Germany's survey (the width driven between parked cars: a
 floor in towns), GeoDanmark's edges are the kerbs: the measured width is the carriageway's, in town and out, wider or
 narrower than the estimate, and the width measured between the buildings (roads._measured_widths) gives way to it
-(surveyed_width). Not on ramps or roundabout rings (roads' own widths).
+(surveyed_width). Not on ramps. A roundabout ring takes the measured width only between RING_M.
 
 One-way roads: GeoDanmark draws a divided road's carriageways as centre lines of their own, each between its own
 edges, so a one-way road within OWN_AXIS_M of a line takes that line's width. One half of a divided road further
@@ -49,7 +49,7 @@ import germanroads
 log = logging.getLogger("earthd.danishroads")
 
 ON = os.environ.get("BNE_DK_ROADS", "on").lower() not in ("off", "0", "false")
-VERSION = "dk-roads-v2"
+VERSION = "dk-roads-v3"
 ZOOM = germanroads.ZOOM
 BOX = (54.5, 8.0, 57.8, 15.3)   # south, west, north, east: Denmark with Bornholm, so nowhere else looks for a shard
 OWN_AXIS_M = 2.5                # m from a one-way road to a centre line that is its own carriageway's
@@ -62,6 +62,7 @@ SKIP = {"raceway", "busway", "cycleway"}
 # A Danish living street (opholds- og legeområde, the E49 / E51 zones) is one shared surface from wall to wall:
 # no raised sidewalks beside it. Algade in Aalborg was drawn as a cobbled street between two dark asphalt sidewalks
 # (the user's screenshot, 2026-11-29). OpenStreetMap's own sidewalk tag still wins.
+RING_M = (5.0, 11.0)            # m: the circulatory width a roundabout takes from the survey, between kerbs
 SHARED_CLASSES = {"living_street", "pedestrian"}
 # the widest carriageway a small road's class takes: beyond it the edges are a yard's, a square's or a car park's
 # (central Aalborg: service ways "15.1 m wide" across a parking area), not a road's
@@ -319,7 +320,8 @@ def adjust_specs(feats, specs):
     import roads
     out = list(specs)
     for i, sp in enumerate(out):
-        if sp is None or sp.cls in SKIP or sp.link or roads.is_ring(feats, i):
+        ring = roads.is_ring(feats, i)
+        if sp is None or sp.cls in SKIP or sp.link:
             continue
         if sp.cls in SHARED_CLASSES and sp.sides is None and sp.street is None:
             sp = out[i] = sp._replace(sides=())     # (a shared surface: no sidewalks unless the map draws them)
@@ -330,6 +332,11 @@ def adjust_specs(feats, specs):
         if got is None or got[0] is None:
             continue
         width, _unpaved, halved = got
+        if ring:
+            if not RING_M[0] <= width <= RING_M[1]:
+                continue            # (a ring's ray through a gap or a wide apron: the ring's own estimate stands)
+            out[i] = sp._replace(width=float(width))
+            continue
         if not _fits(width, sp, feats, i):
             continue
         if halved and width <= sp.width:

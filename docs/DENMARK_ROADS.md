@@ -7,7 +7,7 @@ style. This adds three things, modelled on Germany's surveyed roads (`server/ger
 
 | Part | Behaviour |
 | --- | --- |
-| Width | A road without a mapped width takes the carriageway width measured between GeoDanmark's road edges (kerb to kerb), in town and out, wider or narrower than the estimate. A mapped width (Overture rule or OpenStreetMap `width`) still wins. Not on ramps or roundabout rings. |
+| Width | A road without a mapped width takes the carriageway width measured between GeoDanmark's road edges (kerb to kerb), in town and out, wider or narrower than the estimate. A mapped width (Overture rule or OpenStreetMap `width`) still wins. Not on ramps. A roundabout ring takes the measured width only when it lies between 5 and 11 m (before, rings were 2.3 m too narrow at the median and only one in five was within 1 m; now one in two). |
 | Buildings | The width measured between buildings no longer overrides a GeoDanmark width, and the wall clearance cap shrinks the sidewalks instead of the carriageway. |
 | One-way roads | A one-way road takes the centre line under it (within 2.5 m). One half of a divided road next to a single surveyed line takes half of it, and only where that widens the half. |
 | Yards and squares | A measured width above the class's limit (service 8 m, living street 9 m, residential and unclassified 13 m) is a yard's or a square's and is not taken. |
