@@ -49,7 +49,7 @@ import germanroads
 log = logging.getLogger("earthd.danishroads")
 
 ON = os.environ.get("BNE_DK_ROADS", "on").lower() not in ("off", "0", "false")
-VERSION = "dk-roads-v3"
+VERSION = "dk-roads-v4"
 ZOOM = germanroads.ZOOM
 BOX = (54.5, 8.0, 57.8, 15.3)   # south, west, north, east: Denmark with Bornholm, so nowhere else looks for a shard
 OWN_AXIS_M = 2.5                # m from a one-way road to a centre line that is its own carriageway's
@@ -229,9 +229,9 @@ def surveyed(ax, lonlat, oneway, paired=None):
 
 
 def walk_streets(feats):
-    """Bool per feature: a pedestrian way (class "pedestrian") that runs along one of the shards' centre lines: a
-    street GeoDanmark surveys as a road (a gågade or a street open to cars), drawn as a paved street
-    (roads.STYLE's "pedestrian"). False everywhere without shards."""
+    """Bool per feature: a pedestrian way (class "pedestrian") that is a street (roads.STYLE's "pedestrian"): one that runs
+    along a shard's centre line (a gågade or a street open to cars), or a named one: GeoDanmark maps many pedestrian
+    streets as paths (Aalborg's Algade is a "Sti"), which the shards leave out. False everywhere without shards."""
     n = len(feats)
     out = np.zeros(n, bool)
     cls = feats.attrs.get("class")
@@ -246,12 +246,16 @@ def walk_streets(feats):
     memo = feats.__dict__.get("_dk_walk")
     if memo is not None and memo[0] == signature():
         return memo[1]
+    names = feats.attrs.get("name")
     for i in idx:
         ll = _line(feats, i)
         if ll is None:
             continue
         hit, _ = match(ax, ll, germanroads.MATCH_M)
         out[i] = bool(len(hit)) and int((hit >= 0).sum()) >= germanroads.MATCH_SHARE * len(hit)
+        if not out[i] and names is not None and str(names[i] or "").strip() not in ("", "None", "nan") \
+                and BOX[0] <= ll[0][1] <= BOX[2] and BOX[1] <= ll[0][0] <= BOX[3]:
+            out[i] = True
     feats.__dict__["_dk_walk"] = (signature(), out)
     return out
 

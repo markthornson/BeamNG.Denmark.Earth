@@ -143,6 +143,14 @@ class DanishRoadsTest(unittest.TestCase):
             self.reset()
             self.assertEqual(self.specs(feats()), [None, None])     # (and none anywhere without shards)
 
+    def test_a_named_pedestrian_way_is_a_street_without_a_centre_line(self):
+        self.shard([(EAST, 0.0, 0)])
+        f = de.features([[(-300.0, 9.0), (300.0, 9.0)], [(-300.0, -9.0), (300.0, -9.0)]],
+                        ["pedestrian", "pedestrian"], names=["Algade", None])
+        a, b = self.specs(f)
+        self.assertEqual(a.cls, "pedestrian")                       # (GeoDanmark maps Algade as a path: no shard line)
+        self.assertIsNone(b)                                        # (an unnamed one stays a path)
+
     def test_a_roundabout_ring_takes_a_survey_width_in_range_only(self):
         import math
         circle = [(30.0 * math.cos(a / 8.0 * 2 * math.pi), 30.0 * math.sin(a / 8.0 * 2 * math.pi)) for a in range(9)]

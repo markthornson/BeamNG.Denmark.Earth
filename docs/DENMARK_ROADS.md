@@ -12,7 +12,7 @@ style. This adds three things, modelled on Germany's surveyed roads (`server/ger
 | One-way roads | A one-way road takes the centre line under it (within 2.5 m). One half of a divided road next to a single surveyed line takes half of it, and only where that widens the half. |
 | Yards and squares | A measured width above the class's limit (service 8 m, living street 9 m, residential and unclassified 13 m) is a yard's or a square's and is not taken. |
 | Living streets | A living street without mapped sidewalks is one shared surface: no generated sidewalks beside it. |
-| Pedestrian streets | A pedestrian way (gågade) that runs along a GeoDanmark road centre line is drawn as a paved street from wall to wall (3 to 14 m, 6 m where no walls measure it), without sidewalks, markings or traffic. Other pedestrian ways stay undrawn, as before. |
+| Pedestrian streets | A pedestrian way (gågade) that runs along a GeoDanmark road centre line, or is named (GeoDanmark maps many as paths: Algade), is drawn as a paved street from wall to wall (3 to 14 m, 6 m where no walls measure it), without sidewalks, markings or traffic. Other pedestrian ways stay undrawn, as before. |
 | Lanes | GeoDanmark has no lane counts. A two-way trunk to unclassified road without a mapped count has two lanes from 5.5 m of driving width, one below, and keeps the class's count above 9 m. Town streets (residential, living street, service) keep no count: their width decides the centre line. |
 | Markings | `markings._DK`: white, 0.10 m lines, 5 m / 10 m dashes out of town and 2.5 m / 5 m in town, 0.15 m lane lines and 0.30 m edge lines on motorways, no centre line under 5.8 m. Written from the Danish marking rules as remembered and still to be checked against the current edition. |
 
