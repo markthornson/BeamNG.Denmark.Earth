@@ -19,6 +19,25 @@ WMS_4326 = ("SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&STYLES=&CRS=EPSG:4326&BBOX
 DGT_WMS = ("SERVICE=WMS&REQUEST=GetMap&VERSION=1.1.1&STYLES=&SRS=EPSG:3857&BBOX={bbox}&WIDTH={size}&HEIGHT={size}"
            "&FORMAT=image/png&TRANSPARENT=FALSE&BGCOLOR=0xFFFFFF")
 
+def _dk_key():
+    """The user's Datafordeler API key (free, datafordeler.dk: the same key the road survey tools/build_dk_roads.py
+    reads), for Denmark's aerial photo: from the environment (BNE_DK_ORTHO_KEY) or the file Datafordeler.txt beside the
+    server folder; None without one (no Danish source then: nothing else changes). Never written to a file of the
+    project."""
+    import os
+    import re
+    t = os.environ.get("BNE_DK_ORTHO_KEY", "").strip()
+    if not t:
+        path = os.environ.get("BNE_DK_ORTHO_KEY_FILE") or os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Datafordeler.txt")
+        try:
+            with open(path, encoding="utf-8") as fh:
+                t = fh.read().strip()
+        except OSError:
+            return None
+    return t if re.fullmatch(r"[A-Za-z0-9_-]{16,200}", t) else None
+
+
 # The place each regional source covers, for the player (netfetch.role_of: what a source that does not answer affects)
 PLACE = {
     "ct2023": "Connecticut", "ma2025": "Massachusetts", "dc2025": "Washington, DC", "indiana": "Indiana",
@@ -30,7 +49,7 @@ PLACE = {
     "poland": "Poland", "czechia": "Czechia", "estonia": "Estonia", "flanders": "Flanders (Belgium)",
     "de_bayern": "Bavaria", "de_nrw": "North Rhine-Westphalia", "de_bw": "Baden-Wurttemberg",
     "de_nds": "Lower Saxony", "de_berlin": "Berlin", "de_hessen": "Hesse", "japan": "Japan",
-    "hongkong": "Hong Kong",
+    "hongkong": "Hong Kong", "denmark": "Denmark",
     "au_nsw": "New South Wales", "au_tas": "Tasmania", "ontario": "Ontario",
 }
 
@@ -132,3 +151,14 @@ REGIONAL = {
                 "GEO_Imagery_Data_Service_2018to2022/ImageServer/exportImage?" + ARCGIS_EXPORT,
                 "Ontario GEO imagery (Open Government Licence - Ontario)", (41.7, -95.2, 56.9, -74.3), "export", False),
 }
+
+
+# Denmark: GeoDanmark's orthophoto (the spring flight, 12.5 cm, CC BY 4.0) from Datafordeler's WMS, once the user has an
+# API key (_dk_key). Without one the 10 m Sentinel mosaic stands (Aalborg's cobbled streets lay on sand-coloured
+# ground, the user's report 2026-11-29).
+_DK = _dk_key()
+if _DK:
+    REGIONAL["denmark"] = ("https://wms.datafordeler.dk/GeoDanmarkOrto/orto_foraar/1.0.0/WMS?LAYERS=orto_foraar&" + WMS
+                           + "&apikey=" + _DK,
+                           "GeoDanmark ortofoto (c) Styrelsen for Dataforsyning og Infrastruktur (CC BY 4.0)",
+                           (54.50, 8.00, 57.80, 15.30), "export", True)
