@@ -55,6 +55,15 @@ WARNING_BELOW_M = 6.5       # a narrower road has a warning line, not a double s
 # a 2+1 road (VGU 2024 table 12.5, K237686): no centre line, a solid left edge line each side of the barrier, its outer
 # edge at least 0.20 m from it (the model's posts are 0.04 m a side), and a solid right edge line
 BARRIER_LINE_W, BARRIER_LINE_M, MOTESFRI_EDGE_W = 0.30, 0.04 + 0.20 + 0.15, 0.20
+# Denmark. Bekendtgørelse om anvendelse af vejafmærkning and Vejregler, "Afmærkning på kørebanen" (Vejdirektoratet):
+# lane and centre lines (Q41 vognbanelinje) 5 m of line and 10 m of gap out of town, 2.5 m and 5 m in town (60 km/h
+# and less; the warning line, Q42 varslingslinje, 10 m of line and 5 m of gap, is not drawn yet); narrow lines 0.10 m, the
+# motorways' lane lines 0.15 m and their edge lines wide, 0.30 m; a double barrier line's gap the line's width. A
+# carriageway under 5.8 m gets no centre line (two lanes of 2.75 m and the lines' room). Written from the rules as
+# remembered (2026-11-29), not yet checked line by line against the current edition.
+_DK = Style(centre="line_white", w=0.10, w_motorway=0.15, edge=0.10, edge_motorway=0.30,
+            centre_rural=(5.0, 10.0), centre_urban=(2.5, 5.0), lane_rural=(5.0, 10.0), lane_urban=(2.5, 5.0),
+            lane_motorway=(5.0, 10.0), left_edge=None, double_centre_urban=False, double_gap=0.10, min_centre_m=5.8)
 _NL = _DE._replace(centre_rural=(3.0, 9.0), lane_rural=(3.0, 9.0), lane_motorway=(3.0, 9.0), edge_motorway=0.20)
 _JP = Style(centre="line_white", w=0.15, w_motorway=0.15, edge=0.15, edge_motorway=0.20,
             centre_rural=(5.0, 5.0), centre_urban=(5.0, 5.0), lane_rural=(6.0, 9.0), lane_urban=(5.0, 5.0),
@@ -71,7 +80,7 @@ _YELLOW = _WHITE._replace(centre="line_yellow")
 
 STYLES = {"US": _US, "CA": _CA, "GB": _GB, "IE": _GB, "IM": _GB, "JE": _GB, "GG": _GB, "DE": _DE, "AT": _DE,
           "CH": _DE, "LI": _DE, "LU": _DE, "FR": _FR, "MC": _FR, "BE": _FR, "NL": _NL, "JP": _JP, "AU": _AU, "NZ": _AU,
-          "SE": _SE}
+          "SE": _SE, "DK": _DK}
 # where centre lines are yellow (outside the US and Canada): the Americas, Norway, Finland, South Korea, China, Taiwan,
 # Thailand (research table 4.4)
 YELLOW_CENTRE = {"MX", "GT", "BZ", "HN", "SV", "NI", "CR", "PA", "CU", "DO", "HT", "PR", "JM", "BS", "TT", "CO", "VE",

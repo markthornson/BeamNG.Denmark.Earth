@@ -32,3 +32,8 @@ build/
 native/serverlist/target/
 server/earthfast.FAST-BUILD-do-not-commit
 *.prof
+
+# API keys and tokens (never committed)
+Datafordeler.txt
+Dataforsyningen.txt
+Denmark.Earth.txt
