@@ -2192,10 +2192,13 @@ def _road_specs_kept(feats, urban_fn=None, widths=None, left_hand=False):
     got = memo.get(k)
     if got is None:             # (the measured widths on the specs without them: those are asked for too, _bridge_reach)
         keep = True             # (specs made while a download failed are not remembered: asked again, PR #634)
+        import danishroads
         import germanroads
         extra = (widths is not None, bool(left_hand)) + ((franceroads.VERSION,) if franceroads.ON else ()) + (
             (photosurface.TAG,) if photosurface.ON else ()) + ((europewalks.VERSION,) if europewalks.enabled() else ()) + (
             (germanroads.VERSION,) if germanroads.ON else ()) + roadsurf.layer_tags(feats)
+        if danishroads.ON and danishroads.axes_for(feats) is not None:      # (Denmark's cells alone: every other
+            extra += (danishroads.signature(),)                             # cell's facts keep their key)
         cid = feats.__dict__.get("_bnge_cell")
         # (the land cover's too, by this process's urban_fn: its own Surface, the same all along; a city layer's
         # specs with its parking widths were ~0.37 s of each of its road tiles after every reload, 2026-11-02)
@@ -3312,6 +3315,8 @@ def _road_specs(feats, urban_fn, left_hand, towns=None):
         towns[:] = d["towns"].tolist()
     import germanroads          # (Germany's surveyed widths, lanes and surfaces where the map has none)
     de = germanroads.adjust_specs(feats, out)
+    import danishroads          # (Denmark's widths measured between GeoDanmark's road edges, and its lane rule)
+    de = danishroads.adjust_specs(feats, de)
     surveyed = {i for i, (x, y) in enumerate(zip(out, de)) if x is not None and y is not None and x.width != y.width}
     out = franceroads.adjust_specs(feats, de)
     if european:
@@ -4041,6 +4046,9 @@ def _measured_widths(feats, specs, widths):
             continue        # and the median (each took all of it, one wide road over Boston Street's median)
         if is_ring(feats, j):
             continue        # (a roundabout: _rings' circulatory width; the buildings stand round the whole circle)
+        import danishroads
+        if danishroads.surveyed_width(feats, j, sp) is not None:
+            continue        # (Denmark: measured between GeoDanmark's kerbs, not between the buildings)
         import germanroads
         if _osm(feats, "width", j, *OSM_WIDTH_M) is not None:
             continue        # (OpenStreetMap's own width)
@@ -4188,6 +4196,15 @@ def _wall_capped(feats, specs, widths):
             outer = sp.walk if has_sidewalks(sp) else 0.0
         if sp.width + 2.0 * outer <= room + CAP_MIN_DW:
             continue
+        import danishroads
+        if danishroads.surveyed_width(feats, j, sp) is not None:
+            # (Denmark: the carriageway is measured between GeoDanmark's kerbs and stands; its sidewalks take the
+            # room that is left between it and the walls)
+            if sp.street is None and has_sidewalks(sp):
+                walk = max(roadwidth.WALK_MIN, (room - sp.width) / 2.0)
+                if walk < sp.walk - CAP_MIN_DW:
+                    out[j] = sp._replace(walk=walk)
+            continue
         dflt = carriageway(sp.cls, sp.kind, True, None, sp.oneway, sp.lanes, link=sp.link)
         floor = 3.0 if sp.cls not in {"primary", "secondary"} else 0.6 * dflt
         if not sp.oneway and (row is None or row - 2.0 * roadwidth.CLEAR_SLACK_M >= CAP_TWO_WAY_M):
@@ -4271,8 +4288,10 @@ def _bridge_specs(feats, want="bridge"):
     d = _road_rules().bridge_specs(inp["geo"], inp["cols"], inp["built"], has, gmed, gdir, _flow_fn(feats, inp),
                                    _spec_prm())
     out = _specs_of(d, inp, _marking_states(feats))
+    import danishroads
     import germanroads          # (Germany's surveyed widths on decks and in tunnels too: a 6.5 m Kreisstraße's
-    return germanroads.adjust_specs(feats, out)     # bridge stayed at its class's 8 m, stepping at both ends)
+    out = germanroads.adjust_specs(feats, out)      # bridge stayed at its class's 8 m, stepping at both ends)
+    return danishroads.adjust_specs(feats, out)     # (Denmark's measured widths likewise)
 
 
 class _EndJoin:
