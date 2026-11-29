@@ -74,6 +74,8 @@ SIDE_PENALTY = 4.0      # a tile off the path counts this many times its sideway
 # a U-turn: the ground right round the car is never left to the tree's chances)
 INSURE_M = TILE / 2
 
+WALK_STREET_M = 6.0         # m, a pedestrian street's paving where no wall or kerb measures it
+WALK_STREET_ROOM_M = (3.0, 14.0)    # m, the least and most of the room between its walls it paves
 # class -> (width m, paved by default). Classes not here (footway, path, steps, cycleway, ...) are
 # left out for now.
 STYLE = {
@@ -92,6 +94,10 @@ STYLE = {
     # not in the AI's graph (navgraph.DRIVE). Warren Street's filtered block in London was bare ground between the
     # houses (the user's report 2026-11-12)
     "cycleway": (5.0, True),
+    # Denmark's pedestrian streets (gågader) that GeoDanmark surveys as streets (danishroads.walk_streets; _spec_inputs
+    # leaves every other pedestrian way out): paved from wall to wall (_wall_capped), no sidewalks, markings or
+    # traffic. Aalborg's Algade was bare ground between the shops (the user's report 2026-11-29)
+    "pedestrian": (WALK_STREET_M, True),
 }
 PAVED = {"paved", "asphalt", "concrete", "metal", "wood", "tar", "bitumen"}
 COBBLE = {"paving_stones", "sett", "cobblestone", "unhewn_cobblestone", "bricks",   # Overture: "paving_stones"
@@ -2022,6 +2028,13 @@ def cycle_streets(feats):
     return out
 
 
+def walk_streets(feats):
+    """Bool per feature: a pedestrian way that is a street (STYLE's "pedestrian": danishroads.walk_streets). Every
+    other pedestrian way is no road."""
+    import danishroads
+    return danishroads.walk_streets(feats)
+
+
 def _single_lane_fn(country, lon):
     """single_lane(spec) for junctions.find: a two-way road of one lane, mapped so (lanes=1) or, its lanes not mapped,
     narrower between its parking than the country's centre line takes (markings.Style.min_centre_m: as extras paints
@@ -3695,6 +3708,9 @@ def _spec_inputs(feats):
     cyc = cls == pos.get("cycleway", -2)
     if cyc.any():                   # (a cycleway is a street only with its pavements mapped on it: STYLE's "cycleway")
         elig &= ~cyc | cycle_streets(feats)
+    ped = cls == pos.get("pedestrian", -2)
+    if ped.any():                   # (a pedestrian way is a street only where Denmark's survey has it as one)
+        elig &= ~ped | walk_streets(feats)
     se = np.zeros(n, bool)
     if n:
         first = ll[co[ro[po[:-1]]]]
@@ -4170,7 +4186,8 @@ def _wall_capped(feats, specs, widths):
     for j, sp in enumerate(out):
         if sp is None or sp.link or sp.mountain:     # (a divided road's carriageway too: its nearer wall is its own side's)
             continue
-        if sp.cls not in CAP_CLASSES and not (sp.cls == "service" and _rule_value(rules.get("subclass"), j) == "alley"):
+        if sp.cls not in CAP_CLASSES and sp.cls != "pedestrian" and not (
+                sp.cls == "service" and _rule_value(rules.get("subclass"), j) == "alley"):
             continue
         if _rule_value(rules.get("width"), j) is not None or _osm(feats, "width", j, *OSM_WIDTH_M) is not None:
             continue            # (a mapped width stands)
@@ -4190,13 +4207,19 @@ def _wall_capped(feats, specs, widths):
         if near is None:
             continue
         room = near - 2.0 * roadwidth.CLEAR_SLACK_M
+        import danishroads
+        if sp.cls == "pedestrian":
+            # (a pedestrian street is paved from wall to wall, wider or narrower than its default; a kerb line
+            # GeoDanmark measured in it stands)
+            if danishroads.surveyed_width(feats, j, sp) is None:
+                out[j] = sp._replace(width=float(min(max(room, WALK_STREET_ROOM_M[0]), WALK_STREET_ROOM_M[1])))
+            continue
         if sp.street is not None:
             outer = max([w.setback + w.width for _, w in sp.street.walks()] + [0.0])
         else:
             outer = sp.walk if has_sidewalks(sp) else 0.0
         if sp.width + 2.0 * outer <= room + CAP_MIN_DW:
             continue
-        import danishroads
         if danishroads.surveyed_width(feats, j, sp) is not None:
             # (Denmark: the carriageway is measured between GeoDanmark's kerbs and stands; its sidewalks take the
             # room that is left between it and the walls)

@@ -115,6 +115,34 @@ class DanishRoadsTest(unittest.TestCase):
         f = de.features([[(-300.0, 0.0), (300.0, 0.0)]], ["residential"])
         self.assertIsNone(self.specs(f)[0].lanes)                   # (a town street: its width alone)
 
+    def test_a_living_street_is_a_shared_surface(self):
+        self.shard([(EAST, 5.4, 0)])
+        f = de.features([[(-300.0, 0.0), (300.0, 0.0)], [(-300.0, 60.0), (300.0, 60.0)],
+                         [(-300.0, 0.5), (300.0, 0.5)]], ["living_street", "living_street", "residential"])
+        a, b, c = self.specs(f)
+        self.assertEqual((a.sides, b.sides), ((), ()))              # (with a measured width and without)
+        self.assertFalse(roads.has_sidewalks(a))
+        self.assertIsNone(c.sides)
+        f = de.features([[(-300.0, 0.0), (300.0, 0.0)]], ["living_street"], osm={"osm_sidewalk": ["both"]})
+        self.assertTrue(self.specs(f)[0].sides)                     # (OpenStreetMap's sidewalks stay)
+
+    def test_a_pedestrian_street_the_survey_has_is_drawn(self):
+        self.shard([(EAST, 0.0, 0)])
+        def feats():
+            return de.features([[(-300.0, 0.5), (300.0, 0.5)], [(-300.0, 60.0), (300.0, 60.0)]],
+                               ["pedestrian", "pedestrian"])
+        f = feats()
+        a, b = self.specs(f)
+        self.assertEqual((a.cls, a.sides, a.width), ("pedestrian", (), roads.carriageway("pedestrian", "paved", False)))
+        self.assertFalse(roads.has_sidewalks(a))
+        self.assertIsNone(b)                                        # (no centre line under it: a path, no road)
+        self.assertEqual(roads.walk_streets(f).tolist(), [True, False])
+        with mock.patch.object(danishroads, "ON", False):
+            self.assertEqual(self.specs(feats()), [None, None])
+        with mock.patch.object(danishroads, "LOCAL", os.path.join(self.tmp.name, "none")):
+            self.reset()
+            self.assertEqual(self.specs(feats()), [None, None])     # (and none anywhere without shards)
+
     def test_the_signature_follows_the_build_and_off_is_off(self):
         self.assertEqual(danishroads.signature(), f"{danishroads.VERSION}:unstamped")
         self.shard([(EAST, 9.0, 0)], built="A")

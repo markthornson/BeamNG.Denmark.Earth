@@ -30,6 +30,8 @@ two 2.75 m lanes at the least; narrower streets are driven as one shared lane an
 markings._DK). Wider roads keep the map's or the class's count: the width alone does not say whether the room is a
 third lane, a cycle lane or parking.
 
+Living streets (SHARED_CLASSES) get no sidewalks where the map does not draw any: a shared surface.
+
 Outside Denmark, without shards: nothing. BNE_DK_ROADS=off turns it off. The sources are in CREDITS.md.
 """
 import json
@@ -47,7 +49,7 @@ import germanroads
 log = logging.getLogger("earthd.danishroads")
 
 ON = os.environ.get("BNE_DK_ROADS", "on").lower() not in ("off", "0", "false")
-VERSION = "dk-roads-v1"
+VERSION = "dk-roads-v2"
 ZOOM = germanroads.ZOOM
 BOX = (54.5, 8.0, 57.8, 15.3)   # south, west, north, east: Denmark with Bornholm, so nowhere else looks for a shard
 OWN_AXIS_M = 2.5                # m from a one-way road to a centre line that is its own carriageway's
@@ -57,6 +59,10 @@ TWO_LANES_M = 5.5               # m of carriageway from which a two-way road has
 LANE_RULE_MAX_M = 9.0           # m above which the width alone says nothing of the lanes
 LANE_CLASSES = {"trunk", "primary", "secondary", "tertiary", "unclassified"}
 SKIP = {"raceway", "busway", "cycleway"}
+# A Danish living street (opholds- og legeområde, the E49 / E51 zones) is one shared surface from wall to wall:
+# no raised sidewalks beside it. Algade in Aalborg was drawn as a cobbled street between two dark asphalt sidewalks
+# (the user's screenshot, 2026-11-29). OpenStreetMap's own sidewalk tag still wins.
+SHARED_CLASSES = {"living_street", "pedestrian"}
 # the widest carriageway a small road's class takes: beyond it the edges are a yard's, a square's or a car park's
 # (central Aalborg: service ways "15.1 m wide" across a parking area), not a road's
 CLASS_MAX_M = {"service": 8.0, "living_street": 9.0, "residential": 13.0, "unclassified": 13.0, "track": 6.0}
@@ -221,6 +227,34 @@ def surveyed(ax, lonlat, oneway, paired=None):
     return None, unpaved, False
 
 
+def walk_streets(feats):
+    """Bool per feature: a pedestrian way (class "pedestrian") that runs along one of the shards' centre lines: a
+    street GeoDanmark surveys as a road (a gågade or a street open to cars), drawn as a paved street
+    (roads.STYLE's "pedestrian"). False everywhere without shards."""
+    n = len(feats)
+    out = np.zeros(n, bool)
+    cls = feats.attrs.get("class")
+    if not ON or cls is None:
+        return out
+    idx = [i for i, c in enumerate(cls.tolist()) if str(c) == "pedestrian"]
+    if not idx:
+        return out
+    ax = axes_for(feats)
+    if ax is None:
+        return out
+    memo = feats.__dict__.get("_dk_walk")
+    if memo is not None and memo[0] == signature():
+        return memo[1]
+    for i in idx:
+        ll = _line(feats, i)
+        if ll is None:
+            continue
+        hit, _ = match(ax, ll, germanroads.MATCH_M)
+        out[i] = bool(len(hit)) and int((hit >= 0).sum()) >= germanroads.MATCH_SHARE * len(hit)
+    feats.__dict__["_dk_walk"] = (signature(), out)
+    return out
+
+
 def _line(feats, i):
     a = feats.coord_off[feats.ring_off[feats.part_off[i]]]
     b = feats.coord_off[feats.ring_off[feats.part_off[i + 1]]]
@@ -287,6 +321,8 @@ def adjust_specs(feats, specs):
     for i, sp in enumerate(out):
         if sp is None or sp.cls in SKIP or sp.link or roads.is_ring(feats, i):
             continue
+        if sp.cls in SHARED_CLASSES and sp.sides is None and sp.street is None:
+            sp = out[i] = sp._replace(sides=())     # (a shared surface: no sidewalks unless the map draws them)
         ll = _line(feats, i)
         if ll is None or _mapped_width(feats, i) is not None:
             continue

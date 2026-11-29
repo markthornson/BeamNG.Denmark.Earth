@@ -50,7 +50,10 @@ MIN_SHARE = 0.5             # share of a line's samples that must lie between tw
 WIDTH_M = (2.0, 40.0)
 # the edges that bound a carriageway (Vejkant.type); the cycle tracks' and paths' edges are not the road's
 EDGE_TYPES = {"Kørevej", "Anden vej"}
-# the centre lines kept: roads open to cars (Vejmidte.vejmidtetype "Vej", trafikart "Al færdsel")
+# the centre lines kept: Vejmidte.vejmidtetype "Vej" of these trafikart (roads open to cars, and the pedestrian
+# streets: flag WALK_STREET)
+TRAFFIC = {"Al færdsel", "Motorvej", "Motortrafikvej", "Gågade"}
+WALK_STREET = 8
 CLS = {"Motorvej": 1, "Motortrafikvej": 2, "Fordelingsrute": 3, "Stor vej": 4, "Mellem vej": 5, "Lille vej": 6,
        "Adgangsvej": 7, "Anden vej": 8, "Indkørselsvej": 9, "Hjulspor": 10}
 UNPAVED = 6                 # build_de_roads.SURF "Unbefestigt"
@@ -182,7 +185,7 @@ def build(out, bbox, key):
                  if a.get("type") in EDGE_TYPES for g in gs]
         tree = STRtree(edges) if edges else None
         for a, geoms in mid:
-            if a.get("vejmidtetype") != "Vej" or a.get("trafikart") != "Al færdsel" or a.get("status") != "Anlagt":
+            if a.get("vejmidtetype") != "Vej" or a.get("trafikart") not in TRAFFIC or a.get("status") != "Anlagt":
                 continue
             for part, g in enumerate(geoms):
                 fid = (a.get("id.lokalId"), part)
@@ -193,7 +196,7 @@ def build(out, bbox, key):
                 w = measure(g[:, :2], tree, edges) if tree is not None else None
                 lon, lat = back.transform(g[:, 0], g[:, 1])
                 ln = build_de_roads.simplify(list(zip(lon.tolist(), lat.tolist())))
-                flags = 4 if a.get("niveau") == "Bro" else 0
+                flags = (4 if a.get("niveau") == "Bro" else 0) | (WALK_STREET if a.get("trafikart") == "Gågade" else 0)
                 surf = UNPAVED if a.get("overflade") == "Ubefæstet" else 0
                 lines[fid] = (ln, (int(round(w * 10)) if w else 0, 0, surf, CLS.get(a.get("vejkategori"), 0), flags, 0))
                 stats["lines"] += 1
